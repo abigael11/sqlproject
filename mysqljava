@@ -1,0 +1,330 @@
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.*;
+import java.sql.*;
+
+public class RestaurantManagementSystem {
+
+    // JDBC Variables
+    static Connection conn;
+    static PreparedStatement pst;
+    static ResultSet rs;
+
+    // GUI Components
+    static JFrame frame;
+    static JTextField txtName, txtEmail;
+    static JPasswordField txtPassword;
+    static JRadioButton rCustomer, rAdmin;
+    static ButtonGroup roleGroup;
+
+    public static void main(String[] args) {
+        connectDB();
+        SwingUtilities.invokeLater(RestaurantManagementSystem::createLoginUI);
+    }
+
+    // -------------------- DATABASE CONNECTION --------------------
+    static void connectDB() {
+        try {
+            conn = DriverManager.getConnection(
+                "jdbc:mysql://localhost:3306/restaurant_db",
+                "root",
+                "Tanu@1234"
+            );
+            System.out.println("✅ Database connected successfully!");
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, "Database Connection Failed: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    // -------------------- MAIN LOGIN WINDOW --------------------
+    static void createLoginUI() {
+        frame = new JFrame("Restaurant Management System");
+        frame.setSize(420, 420);
+        frame.setLayout(new FlowLayout());
+        frame.getContentPane().setBackground(new Color(242, 242, 242));
+
+        JLabel lblTitle = new JLabel("Restaurant Management System");
+        lblTitle.setFont(new Font("Arial", Font.BOLD, 18));
+
+        JLabel lblName = new JLabel("Name:");
+        txtName = new JTextField(25);
+
+        JLabel lblEmail = new JLabel("Email:");
+        txtEmail = new JTextField(25);
+
+        JLabel lblPassword = new JLabel("Password:");
+        txtPassword = new JPasswordField(25);
+
+        rCustomer = new JRadioButton("Customer");
+        rAdmin = new JRadioButton("Admin");
+        roleGroup = new ButtonGroup();
+        roleGroup.add(rCustomer);
+        roleGroup.add(rAdmin);
+
+        JButton btnRegister = new JButton("Register");
+        JButton btnLogin = new JButton("Login");
+
+        btnRegister.addActionListener(e -> registerUser());
+        btnLogin.addActionListener(e -> loginUser());
+
+        frame.add(lblTitle);
+        frame.add(lblName); frame.add(txtName);
+        frame.add(lblEmail); frame.add(txtEmail);
+        frame.add(lblPassword); frame.add(txtPassword);
+        frame.add(rCustomer); frame.add(rAdmin);
+        frame.add(btnRegister); frame.add(btnLogin);
+
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.setVisible(true);
+    }
+
+    // -------------------- USER REGISTRATION --------------------
+    static void registerUser() {
+        String name = txtName.getText();
+        String email = txtEmail.getText();
+        String password = new String(txtPassword.getPassword());
+        String role = rCustomer.isSelected() ? "customer" : (rAdmin.isSelected() ? "admin" : "");
+
+        if (name.isEmpty() || email.isEmpty() || password.isEmpty() || role.isEmpty()) {
+            JOptionPane.showMessageDialog(frame, "All fields are required!", "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        try {
+            pst = conn.prepareStatement("INSERT INTO users (name, email, password, role) VALUES (?,?,?,?)");
+            pst.setString(1, name);
+            pst.setString(2, email);
+            pst.setString(3, password);
+            pst.setString(4, role);
+            pst.executeUpdate();
+
+            if (role.equals("customer")) {
+                pst = conn.prepareStatement("INSERT INTO customer (name, email) VALUES (?,?)");
+                pst.setString(1, name);
+                pst.setString(2, email);
+                pst.executeUpdate();
+            }
+
+            JOptionPane.showMessageDialog(frame, role.substring(0, 1).toUpperCase() + role.substring(1) + " registered successfully!");
+
+        } catch (SQLIntegrityConstraintViolationException e) {
+            JOptionPane.showMessageDialog(frame, "Email already exists!", "Error", JOptionPane.ERROR_MESSAGE);
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(frame, e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // -------------------- USER LOGIN --------------------
+    static void loginUser() {
+        String email = txtEmail.getText();
+        String password = new String(txtPassword.getPassword());
+        String role = rCustomer.isSelected() ? "customer" : (rAdmin.isSelected() ? "admin" : "");
+
+        try {
+            pst = conn.prepareStatement("SELECT * FROM users WHERE email=? AND password=? AND role=?");
+            pst.setString(1, email);
+            pst.setString(2, password);
+            pst.setString(3, role);
+            rs = pst.executeQuery();
+
+            if (rs.next()) {
+                JOptionPane.showMessageDialog(frame, role + " login successful!");
+                frame.dispose();
+                if (role.equals("admin")) openAdminWindow();
+                else openCustomerWindow(rs.getInt("user_id"));
+            } else {
+                JOptionPane.showMessageDialog(frame, "Invalid credentials!", "Error", JOptionPane.ERROR_MESSAGE);
+            }
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(frame, e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // -------------------- ADMIN PANEL --------------------
+    static void openAdminWindow() {
+        JFrame adminFrame = new JFrame("Admin Panel");
+        adminFrame.setSize(400, 400);
+        adminFrame.setLayout(new GridLayout(5, 1));
+
+        JButton btnAddDish = new JButton("Add Dish");
+        JButton btnViewMenu = new JButton("View Menu");
+        JButton btnViewOrders = new JButton("View Orders");
+        JButton btnViewCustomers = new JButton("View Customers");
+
+        btnAddDish.addActionListener(e -> addDish());
+        btnViewMenu.addActionListener(e -> viewMenu());
+        btnViewOrders.addActionListener(e -> viewOrders());
+        btnViewCustomers.addActionListener(e -> viewCustomers());
+
+        adminFrame.add(new JLabel("Admin Dashboard", SwingConstants.CENTER));
+        adminFrame.add(btnAddDish);
+        adminFrame.add(btnViewMenu);
+        adminFrame.add(btnViewOrders);
+        adminFrame.add(btnViewCustomers);
+        adminFrame.setVisible(true);
+    }
+
+    static void addDish() {
+        String name = JOptionPane.showInputDialog("Enter Dish Name:");
+        String price = JOptionPane.showInputDialog("Enter Price:");
+        String ingredients = JOptionPane.showInputDialog("Enter Ingredient Units:");
+        if (name == null || price == null) return;
+
+        try {
+            pst = conn.prepareStatement("INSERT INTO dish (name, price, ingredient_units) VALUES (?, ?, ?)");
+            pst.setString(1, name);
+            pst.setDouble(2, Double.parseDouble(price));
+            pst.setString(3, ingredients);
+            pst.executeUpdate();
+            JOptionPane.showMessageDialog(null, "Dish added successfully!");
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, e.getMessage());
+        }
+    }
+
+    static void viewMenu() {
+        try {
+            pst = conn.prepareStatement("SELECT dish_id, name, price, ingredient_units FROM dish");
+            rs = pst.executeQuery();
+            StringBuilder sb = new StringBuilder();
+            while (rs.next()) {
+                sb.append(rs.getInt(1)).append(" | ")
+                  .append(rs.getString(2)).append(" | ₹")
+                  .append(rs.getDouble(3)).append(" | ")
+                  .append(rs.getString(4)).append("\n");
+            }
+            JOptionPane.showMessageDialog(null, sb.length() > 0 ? sb.toString() : "No dishes found");
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, e.getMessage());
+        }
+    }
+
+    static void viewOrders() {
+        try {
+            pst = conn.prepareStatement("""
+                SELECT o.order_id, u.name, d.name, od.quantity, od.subtotal, o.delivery_status
+                FROM orders o
+                JOIN users u ON o.customer_id = u.user_id
+                JOIN order_details od ON o.order_id = od.order_id
+                JOIN dish d ON od.dish_id = d.dish_id
+                ORDER BY o.order_id DESC
+            """);
+            rs = pst.executeQuery();
+            StringBuilder sb = new StringBuilder();
+            while (rs.next()) {
+                sb.append("Order #").append(rs.getInt(1)).append(" | ")
+                  .append(rs.getString(2)).append(" | ")
+                  .append(rs.getString(3)).append(" | Qty:")
+                  .append(rs.getInt(4)).append(" | ₹")
+                  .append(rs.getDouble(5)).append(" | ")
+                  .append(rs.getString(6)).append("\n");
+            }
+            JOptionPane.showMessageDialog(null, sb.length() > 0 ? sb.toString() : "No orders found");
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, e.getMessage());
+        }
+    }
+
+    static void viewCustomers() {
+        try {
+            pst = conn.prepareStatement("SELECT user_id, name, email FROM users WHERE role='customer'");
+            rs = pst.executeQuery();
+            StringBuilder sb = new StringBuilder();
+            while (rs.next()) {
+                sb.append("ID: ").append(rs.getInt(1))
+                  .append(" | Name: ").append(rs.getString(2))
+                  .append(" | Email: ").append(rs.getString(3)).append("\n");
+            }
+            JOptionPane.showMessageDialog(null, sb.length() > 0 ? sb.toString() : "No customers found");
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, e.getMessage());
+        }
+    }
+
+    // -------------------- CUSTOMER PANEL --------------------
+    static void openCustomerWindow(int userId) {
+        JFrame custFrame = new JFrame("Customer Panel");
+        custFrame.setSize(350, 300);
+        custFrame.setLayout(new GridLayout(4, 1));
+
+        JButton btnMenu = new JButton("View Menu");
+        JButton btnOrder = new JButton("Place Order");
+        JButton btnMyOrders = new JButton("My Orders");
+
+        btnMenu.addActionListener(e -> viewMenu());
+        btnOrder.addActionListener(e -> placeOrder(userId));
+        btnMyOrders.addActionListener(e -> viewMyOrders(userId));
+
+        custFrame.add(new JLabel("Customer Dashboard", SwingConstants.CENTER));
+        custFrame.add(btnMenu);
+        custFrame.add(btnOrder);
+        custFrame.add(btnMyOrders);
+        custFrame.setVisible(true);
+    }
+
+    static void placeOrder(int userId) {
+        String dishId = JOptionPane.showInputDialog("Enter Dish ID:");
+        String qty = JOptionPane.showInputDialog("Enter Quantity:");
+        if (dishId == null || qty == null) return;
+
+        try {
+            pst = conn.prepareStatement("SELECT price FROM dish WHERE dish_id=?");
+            pst.setString(1, dishId);
+            rs = pst.executeQuery();
+            if (!rs.next()) {
+                JOptionPane.showMessageDialog(null, "Invalid Dish ID");
+                return;
+            }
+
+            double price = rs.getDouble(1);
+            double subtotal = price * Integer.parseInt(qty);
+
+            pst = conn.prepareStatement("INSERT INTO orders (customer_id, employee_id, branch_id) VALUES (?, 1, 1)");
+            pst.setInt(1, userId);
+            pst.executeUpdate();
+
+            rs = conn.createStatement().executeQuery("SELECT LAST_INSERT_ID()");
+            rs.next();
+            int orderId = rs.getInt(1);
+
+            pst = conn.prepareStatement("INSERT INTO order_details (order_id, dish_id, quantity, subtotal) VALUES (?, ?, ?, ?)");
+            pst.setInt(1, orderId);
+            pst.setString(2, dishId);
+            pst.setInt(3, Integer.parseInt(qty));
+            pst.setDouble(4, subtotal);
+            pst.executeUpdate();
+
+            JOptionPane.showMessageDialog(null, "Order placed successfully! Total ₹" + subtotal);
+
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, e.getMessage());
+        }
+    }
+
+    static void viewMyOrders(int userId) {
+        try {
+            pst = conn.prepareStatement("""
+                SELECT o.order_id, d.name, od.quantity, od.subtotal, o.delivery_status
+                FROM orders o
+                JOIN order_details od ON o.order_id=od.order_id
+                JOIN dish d ON od.dish_id=d.dish_id
+                WHERE o.customer_id=?
+            """);
+            pst.setInt(1, userId);
+            rs = pst.executeQuery();
+
+            StringBuilder sb = new StringBuilder();
+            while (rs.next()) {
+                sb.append(rs.getInt(1)).append(" | ")
+                  .append(rs.getString(2)).append(" | Qty:")
+                  .append(rs.getInt(3)).append(" | ₹")
+                  .append(rs.getDouble(4)).append(" | ")
+                  .append(rs.getString(5)).append("\n");
+            }
+            JOptionPane.showMessageDialog(null, sb.length() > 0 ? sb.toString() : "No orders found");
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(null, e.getMessage());
+        }
+    }
+}
